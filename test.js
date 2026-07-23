@@ -59,12 +59,12 @@ const j = { wh25: [{ intemp: '73.4', inhumi: '45%' }], common_list: [
 const o = ctx.parseEcowitt(j);
 ok(o.inT === 73.4 && o.outT === 88.5 && o.windDeg === 203, 'Ecowitt livedata parse');
 let ind = { tinF: 71, ah: 9, rh: 50, co2: 900 }, cur = { tF: 80, rh: 60, windMph: 5, windDeg: 100 };
-let src = ctx.mergeNow(ind, cur, { aT: 73, aRH: 58, co2: 1250, aranetTs: now, outT: 88.5, ecoTs: now }, now);
-ok(src.co2 === 'Aranet4' && src.outT === 'porch' && ind.co2 === 1250, 'sensors override model');
+let fsrc = ctx.mergeNow(ind, cur, { aT: 73, aRH: 58, co2: 1250, aranetTs: now, outT: 88.5, ecoTs: now }, now);
+ok(fsrc.co2 === 'Aranet4' && fsrc.outT === 'porch' && ind.co2 === 1250, 'sensors override model');
 near(ind.ah, ctx.absHum(ctx.f2c(73), 58), 0.01, 'AH recomputed from sensor T/RH');
 ind = { tinF: 71, ah: 9, rh: 50, co2: 900 }; cur = { tF: 80, rh: 60, windMph: 5, windDeg: 100 };
-src = ctx.mergeNow(ind, cur, { aT: 73, co2: 1250, aranetTs: now - 11 * 60e3 }, now);
-ok(src.inT === 'model' && ind.co2 === 900, 'stale sensors (>10 min) fall back to model');
+fsrc = ctx.mergeNow(ind, cur, { aT: 73, co2: 1250, aranetTs: now - 11 * 60e3 }, now);
+ok(fsrc.inT === 'model' && ind.co2 === 900, 'stale sensors (>10 min) fall back to model');
 
 // scoring behavior
 const I = { tinF: 71, ah: 9.5, rh: 52, co2: 900 };
