@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LÜFTEN — the building</title>
+<style>
+:root{--bg:#0f1412;--card:#171f1b;--edge:#243029;--mint:#63b98e;--ink:#e8f0ec;--dim:#8fa79b;--warn:#e0b25a;--bad:#d97a6c;}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:18px;max-width:1100px;margin:0 auto}
+h1{font-size:26px;letter-spacing:4px;color:var(--mint);display:inline-block}
+h2{font-size:12px;letter-spacing:2px;color:var(--dim);text-transform:uppercase;margin-bottom:10px}
+.sub{color:var(--dim);font-size:12px;margin:2px 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:16px}
+.wide{grid-column:1/-1}
+#verdict{font-size:34px;font-weight:700;margin:4px 0}
+#verdict.open{color:var(--mint)} #verdict.short{color:var(--warn)} #verdict.closed{color:var(--bad)}
+#score,#dirsub{font-size:13px;color:var(--dim)}
+#dir{font-size:22px;font-weight:700;margin:2px 0;color:var(--ink)}
+ul{list-style:none} li{padding:2px 0;font-size:13px}
+li b{color:var(--mint)} li.neg b{color:var(--bad)}
+.row{display:flex;justify-content:space-between;padding:3px 0;font-size:13px;border-bottom:1px dashed var(--edge)}
+.row span:last-child{color:var(--mint)}
+input[type=text]{background:#101815;color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:5px 8px;font:inherit;width:150px}
+button{background:#101815;color:var(--mint);border:1px solid var(--mint);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer;margin:8px 6px 0 0}
+#tl{display:flex;gap:2px;align-items:flex-end;height:90px;margin-top:8px}
+#tl div{flex:1;border-radius:2px 2px 0 0;min-width:4px}
+#tl div.now{outline:1px solid var(--ink)}
+.tlx{display:flex;gap:2px;font-size:9px;color:var(--dim)} .tlx span{flex:1;text-align:center}
+.badge{display:inline-block;border:1px solid var(--edge);border-radius:20px;padding:3px 10px;margin:3px 4px 0 0;font-size:12px;color:var(--dim)}
+.badge.sun{border-color:var(--warn);color:var(--warn)}
+svg text{font:10px ui-monospace,monospace;fill:var(--dim)}
+.foot{color:var(--dim);font-size:11px;margin-top:16px}
+#err{color:var(--bad);font-size:13px}
+.hint{font-size:12px;color:var(--dim);margin-top:8px}
+</style>
+</head>
+<body>
+<h1>L&Uuml;FTEN</h1> <span class="sub">v2 &middot; zero-input mode</span>
+<div class="sub">the building &middot; the neighborhood &middot; Richmond VA &middot; porch faces ~NNE (18&deg;) toward the front street &middot; kitchen faces SSW &middot; indoor state is MODELED from outdoor history &mdash; approximate by design</div>
+<div class="grid">
+
+<div class="card wide">
+  <h2>Verdict &mdash; right now (auto-refreshes every 30 min)</h2>
+  <div id="verdict">&hellip;</div>
+  <div id="score"></div>
+  <ul id="reasons"></ul>
+  <div id="duration" style="margin-top:8px;font-size:14px"></div>
+  <button id="notif">Enable notifications</button>
+  <button id="lufted">I just l&uuml;fted &#10003;</button>
+  <div class="hint">Pin this tab and leave it open &mdash; it pings you when a green window opens (quiet 23:00&ndash;07:30, 3 h cooldown) and posts the day's plan at 08:00. Serve via <code>python -m http.server</code> if notifications are blocked on file://.</div>
+  <div id="err"></div>
+</div>
+
+<div class="card">
+  <h2>Draft direction &mdash; which way does it blow?</h2>
+  <div id="dir">&hellip;</div>
+  <div id="dirsub"></div>
+  <div class="hint" id="dirhow"></div>
+</div>
+
+<div class="card">
+  <h2>Modeled indoor state (no sensors, pure physics)</h2>
+  <div id="phys"></div>
+  <div class="hint">Model: infiltration low-pass filter (0.25 ACH, &tau;&asymp;4 h) over 48 h of outdoor data + occupant moisture/CO&#8322; on a home-schedule. Thermostat assumed <span id="setshow"></span>.</div>
+</div>
+
+<div class="card">
+  <h2>Sun on your walls</h2>
+  <div id="sun"></div>
+  <div id="sunAdvice" style="margin-top:8px;font-size:13px"></div>
+</div>
+
+<div class="card">
+  <h2>Thermostat</h2>
+  <div id="thermo"></div>
+</div>
+
+<div class="card">
+  <h2>Live sensors (override the model)</h2>
+  <div style="font-size:13px">
+    <button id="aranet">Connect Aranet4 (Bluetooth)</button> <span id="aranetSt" style="color:var(--dim)">not connected</span><br>
+    <label style="font-size:12px;color:var(--dim);margin-top:10px;display:block">Ecowitt gateway IP (LAN):
+    <input type="text" id="ecoHost" placeholder="192.168.1.x"> <button id="ecoSave">Save</button> <span id="ecoSt" style="color:var(--dim)"></span></label>
+  </div>
+  <div class="hint">Aranet4 needs Chrome + localhost/https (Web Bluetooth). Ecowitt GW gateways serve local JSON at <code>/get_livedata_info</code> — polled every minute, zero cloud. Sensor values stamp out the model for "now"; the 48 h timeline stays model-driven.</div>
+</div>
+
+<div class="card">
+  <h2>Sensors to buy (readable by this page)</h2>
+  <ul style="font-size:12.5px">
+    <li><b>1.</b> <b style="color:var(--ink)">Aranet4 Home</b> (~$200) — NDIR CO&#8322; + T/RH, bedroom shelf at breathing height. The freshness ground truth; one click connects it here. The single most useful purchase.</li>
+    <li><b>2.</b> <b style="color:var(--ink)">Ecowitt GW1200 gateway</b> (~$30) — plugs in indoors: indoor T/RH/pressure AND a local LAN API this page polls. No cloud account needed.</li>
+    <li><b>3.</b> <b style="color:var(--ink)">Ecowitt WN32/WH32 outdoor T/RH</b> (~$15) — zip-tied under the porch roof on the shaded side of a post, never in sun. Your covered NNE porch runs its own shaded microclimate; the forecast grid point is not your air.</li>
+    <li><b>4.</b> <i>optional</i> <b style="color:var(--ink)">Ecowitt WS85 ultrasonic wind</b> (~$90) on the porch rail — measured draft direction instead of inferred.</li>
+    <li style="color:var(--dim)"><b>Budget alt:</b> 2&times; Govee/SwitchBot BLE T/RH (~$14 ea, bedroom + bath) — fine hygrometers, but they need hub/cloud hacks to reach a webpage; the Ecowitt path stays local.</li>
+  </ul>
+</div>
+
+<div class="card wide">
+  <h2>Next 48 h &mdash; green = open (hover)</h2>
+  <div id="tl"></div><div class="tlx" id="tlx"></div>
+  <div id="best" style="margin-top:10px;font-size:13px"></div>
+</div>
+
+<div class="card wide">
+  <h2>Flow map</h2>
+  <svg id="plan" viewBox="-6 -12 34 78" width="100%" height="270" preserveAspectRatio="xMidYMid meet"></svg>
+</div>
+
+</div>
+<div class="foot">Open-Meteo (weather, past 2 days + 3 ahead, AQI) &middot; Magnus psychrometrics &middot; stack+wind ventilation &middot; NOAA solar &middot; edit constants atop the script.</div>
+<script>
+// ===== constants — edit these ===============================================
+var LAT=37.5407, LON=-77.4360;      // the building - APPROXIMATE
+var FRONT_AZ=18;                    // porch faces NNE toward the front street; kitchen faces SSW
+var OCCUPANTS=1;                    // bodies that usually sleep here
+var HEAT_SET=70, COOL_SET=75;       // assumed thermostat behavior, F
+var VOL_M3=900*9*0.0283168;         // 8100 ft3 = 229 m3
+var A_FRONT=18*0.0929, A_BACK=27*0.0929, A_SIDE=36*0.0929; // m2 openable
+var CD=0.6, G=9.81, SHELTER=0.35, N_INF=0.25; // urban wind shelter; infiltration ACH
+var QUIET=[23,7.5], COOLDOWN_H=3;
+
+// ===== psychrometrics (Magnus) ==============================================
+function f2c(f){return (f-32)/1.8}
+function c2f(c){return c*1.8+32}
+function esat(tC){return 6.112*Math.exp(17.62*tC/(243.12+tC))}
+function vap(tC,rh){return rh/100*esat(tC)}
+function absHum(tC,rh){return 216.7*vap(tC,rh)/(tC+273.15)}
+function dewC(tC,rh){var g=Math.log(vap(tC,rh)/6.112);return 243.12*g/(17.62-g)}
+function rhFrom(tC,ah){return Math.min(99,Math.max(1,100*ah*(tC+273.15)/216.7/esat(tC)))}
+
+// ===== occupancy schedule (you, modeled) ====================================
+function occAt(d){
+  var h=d.getHours(), we=(d.getDay()===0||d.getDay()===6);
+  return OCCUPANTS*(we?0.8:(h>=18||h<8?1:0.4));
+}
+
+// ===== indoor model: run filter over hourly outdoor history ================
+// hourly: {time[],tF[],rh[]}, iNow: index of current hour, luftAt: ms or null
+function indoorModel(hourly,iNow,luftAt){
+  var res=[], ah=null, c=460, i0=Math.max(0,iNow-48);
+  for(var i=i0;i<hourly.time.length;i++){
+    var d=new Date(hourly.time[i]), toC=f2c(hourly.tF[i]);
+    var aho=absHum(toC,hourly.rh[i]), occ=occAt(d);
+    if(ah===null)ah=aho;
+    ah+=occ*0.24 - N_INF*(ah-aho);                 // moisture: 55 g/h/person
+    c +=occ*81  - N_INF*(c-420);                   // CO2: 0.0186 m3/h/person
+    if(luftAt&&Math.abs(+d-luftAt)<36e5){ah=aho+0.3;c=520;} // you aired it out
+    // thermostat: trailing outdoor mean picks the season
+    var m=0,k=0; for(var j=Math.max(i0,i-24);j<=i;j++){m+=hourly.tF[j];k++;} m/=k;
+    var tin = m<58?HEAT_SET : m>72?COOL_SET : Math.min(78,Math.max(67,0.6*m+0.4*72));
+    ah=Math.max(ah, absHum(f2c(tin),18));          // HVAC never dries below ~18% RH
+    res[i]={tinF:tin, ah:ah, rh:rhFrom(f2c(tin),ah), co2:Math.round(c)};
+  }
+  return res;
+}
+
+// ===== ventilation: stack + wind ============================================
+function ventilation(tinC,toutC,windMph,windDeg,cfg){
+  var U=windMph*0.44704*SHELTER, Tavg=(tinC+toutC)/2+273.15, dT=Math.abs(tinC-toutC);
+  var A1=A_FRONT, A2=(cfg==="all")?A_BACK+A_SIDE:A_BACK, Q;
+  if(cfg==="single"){
+    Q=Math.hypot(CD/3*A1*Math.sqrt(G*0.9*dT/Tavg), 0.025*A1*U);
+  }else{
+    var Aeff=Math.SQRT2*A1*A2/Math.sqrt(A1*A1+A2*A2);
+    var inc=Math.max(Math.abs(Math.cos((windDeg-FRONT_AZ)*Math.PI/180)),0.35);
+    Q=Math.hypot(CD*Aeff*Math.sqrt(G*0.9*dT/Tavg), 0.55*Aeff*U*inc);
+  }
+  Q=Math.max(Q,0.008);
+  return {Q:Q,ach:3600*Q/VOL_M3,tauMin:VOL_M3/Q/60};
+}
+
+// ===== draft direction ======================================================
+// wind_direction = where wind comes FROM. Windward facade = inlet.
+function draftDir(windDeg,windMph,tinF,toutF,sunOnBack){
+  var cf=Math.cos((windDeg-FRONT_AZ)*Math.PI/180);          // >0: wind from SSW-ish
+  var cs=Math.cos((windDeg-(FRONT_AZ+270)%360)*Math.PI/180); // >0: wind from ESE-ish
+  if(windMph>=7){
+    if(cf>0.35)return {dir:"N→S",inlet:"front (porch/bed)",outlet:"back (kitchen+bath)",conf:"high",why:"wind from "+Math.round(windDeg)+"° hits the NNE face — porch side is windward"};
+    if(cf<-0.35)return {dir:"S→N",inlet:"back (kitchen+bath)",outlet:"front (porch/bed)",conf:"high",why:"wind from "+Math.round(windDeg)+"° hits the SSW face — kitchen side is windward"};
+    if(Math.abs(cs)>0.35)return {dir:cs>0?"W→E":"E→W",inlet:cs>0?"WNW wall (4 windows)":"front+back (leeward suction)",outlet:cs>0?"front + back":"WNW wall",conf:"medium",why:"wind is broadside — the long WNW window wall does the work"};
+  }
+  if(windMph>=4&&Math.abs(cf)>0.2)
+    return {dir:cf>0?"N→S":"S→N",inlet:cf>0?"front (porch)":"back (kitchen)",outlet:cf>0?"back (kitchen)":"front (porch)",conf:"medium",why:"light wind, axis component only"};
+  // calm: buoyancy rules. Sun-heated SSW side = thermal chimney (outlet high).
+  var dT=tinF-toutF;
+  if(Math.abs(dT)>=5)return {dir:"vertical (stack)",inlet:"bottom sashes, "+(sunOnBack?"shaded NNE porch side":"cooler side"),outlet:"top sashes"+(sunOnBack?" on the sun-warmed SSW kitchen side":""),conf:"low-medium",
+    why:(dT>0?"indoor warmer: air exits high, enters low":"indoor cooler: reverse stack")+" — use the double-hung trick: bottom-open inlet, top-open outlet"};
+  return {dir:"nearly none",inlet:"—",outlet:"—",conf:"low",why:"calm + no ΔT: hold a tissue in the frame and believe the tissue, not the model"};
+}
+
+// ===== solar ================================================================
+function solar(d){
+  var rad=Math.PI/180, day=(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())-Date.UTC(d.getUTCFullYear(),0,0))/864e5;
+  var g=(360/365.25)*(day+d.getUTCHours()/24)*rad;
+  var decl=0.396372-22.91327*Math.cos(g)+4.02543*Math.sin(g)-0.387205*Math.cos(2*g)+0.051967*Math.sin(2*g)-0.154527*Math.cos(3*g)+0.084798*Math.sin(3*g);
+  var tc=0.004297+0.107029*Math.cos(g)-1.837877*Math.sin(g)-0.837378*Math.cos(2*g)-2.340475*Math.sin(2*g);
+  var sha=(d.getUTCHours()+d.getUTCMinutes()/60)*15-180+LON+tc;
+  if(sha>180)sha-=360; if(sha<-180)sha+=360;
+  var lat=LAT*rad,dr=decl*rad,hr=sha*rad;
+  var cosz=Math.sin(lat)*Math.sin(dr)+Math.cos(lat)*Math.cos(dr)*Math.cos(hr);
+  var el=90-Math.acos(Math.min(1,Math.max(-1,cosz)))/rad;
+  var az=Math.acos(Math.min(1,Math.max(-1,(Math.sin(dr)-Math.sin(lat)*cosz)/(Math.cos(lat)*Math.sin(Math.acos(cosz))))))/rad;
+  if(sha>0)az=360-az;
+  return {el:el,az:az};
+}
+function facadeSun(sun,faz){
+  if(sun.el<=0)return 0;
+  var c=Math.cos((sun.az-faz)*Math.PI/180);
+  return c>0?c*Math.cos(sun.el*Math.PI/180):0;
+}
+var FACADES=[{name:"Front / porch",az:FRONT_AZ},{name:"Back kitchen+bath",az:(FRONT_AZ+180)%360},
+             {name:"WNW window wall",az:(FRONT_AZ+270)%360},{name:"Entry side",az:(FRONT_AZ+90)%360}];
+
+// ===== sensor ingestion =====================================================
+function parseEcowitt(j){
+  try{
+    var o={};
+    if(j.wh25&&j.wh25[0]){o.inT=parseFloat(j.wh25[0].intemp);o.inRH=parseFloat(j.wh25[0].inhumi);}
+    (j.common_list||[]).forEach(function(it){
+      var v=parseFloat(it.val);
+      if(it.id==="0x02")o.outT=v;      // outdoor temp (gateway units - set it to F/mph)
+      if(it.id==="0x07")o.outRH=v;
+      if(it.id==="0x0B")o.windMph=v;
+      if(it.id==="0x0A")o.windDeg=v;
+    });
+    return o;
+  }catch(e){return null}
+}
+// sensors stamp out model/forecast values; returns provenance map
+function mergeNow(ind,now,sens,tNow){
+  var src={inT:"model",inRH:"model",co2:"model",outT:"forecast",outRH:"forecast",wind:"forecast"};
+  function fresh(ts){return ts&&(tNow-ts)<10*60e3}
+  if(sens){
+    if(fresh(sens.aranetTs)){
+      if(sens.aT!=null){ind.tinF=sens.aT;src.inT="Aranet4";}
+      if(sens.aRH!=null){ind.rh=sens.aRH;src.inRH="Aranet4";}
+      if(sens.co2!=null){ind.co2=sens.co2;src.co2="Aranet4";}
+    }
+    if(fresh(sens.ecoTs)){
+      if(sens.inT!=null&&src.inT==="model"){ind.tinF=sens.inT;src.inT="Ecowitt";}
+      if(sens.inRH!=null&&src.inRH==="model"){ind.rh=sens.inRH;src.inRH="Ecowitt";}
+      if(sens.outT!=null){now.tF=sens.outT;src.outT="porch";}
+      if(sens.outRH!=null){now.rh=sens.outRH;src.outRH="porch";}
+      if(sens.windMph!=null){now.windMph=sens.windMph;src.wind="porch";
+        if(sens.windDeg!=null)now.windDeg=sens.windDeg;}
+    }
+  }
+  if(src.inT!=="model"||src.inRH!=="model")ind.ah=absHum(f2c(ind.tinF),ind.rh);
+  return src;
+}
+
+// ===== score one hour =======================================================
+function scoreHour(o,ind){
+  var tiC=f2c(ind.tinF), toC=f2c(o.tF);
+  var AHi=ind.ah, AHo=absHum(toC,o.rh), dAH=AHi-AHo, r=[], s=50;
+  s+=20*Math.tanh(dAH/2.5);
+  if(dAH>0.8)r.push(["+","outside air is DRIER: each exchange carries out "+dAH.toFixed(1)+" g/m³"]);
+  else if(dAH<-0.8)r.push(["-","outside air is WETTER: would import "+(-dAH).toFixed(1)+" g/m³"]);
+  else r.push(["+","moisture-neutral ("+dAH.toFixed(1)+" g/m³)"]);
+  var set=(ind.tinF>=COOL_SET-1)?COOL_SET:(ind.tinF<=HEAT_SET+1?HEAT_SET:ind.tinF);
+  var want=set-ind.tinF, push=o.tF-ind.tinF;
+  var aligned=(Math.abs(want)<0.5)?(-Math.max(0,Math.abs(push)-12)/3):Math.sign(want)*push;
+  s+=15*Math.tanh(aligned/5);
+  if(aligned>2)r.push(["+","free "+(want>0?"heating":"cooling")+" from outside"]);
+  else if(aligned<-4)r.push(["-","thermal cost: "+Math.abs(push).toFixed(0)+"°F against you"]);
+  if(ind.co2>1400){s+=22;r.push(["+","stale: ~"+ind.co2+" ppm CO₂ modeled — open regardless, keep it short"]);}
+  else if(ind.co2>1000){s+=12;r.push(["+","stuffy: ~"+ind.co2+" ppm CO₂ modeled"]);}
+  else if(ind.co2>800)s+=5;
+  var dpo=dewC(toC,o.rh);
+  if(dpo>=tiC-2){s-=15;r.push(["-","condensation risk: outdoor dew point ≈ indoor surface temp"]);}
+  if(o.precip>0.4||o.pop>70){s-=25;r.push(["-","rain at the windows"]);}
+  if(o.aqi!=null){if(o.aqi>150){s-=40;r.push(["-","AQI "+o.aqi+" — keep it out"]);}
+    else if(o.aqi>100){s-=20;r.push(["-","AQI "+o.aqi]);}else if(o.aqi>50)s-=6;}
+  if(o.windMph>30){s-=12;r.push(["-","gusting "+o.windMph.toFixed(0)+" mph"]);}
+  s=Math.max(0,Math.min(100,s));
+  var v=ventilation(tiC,toC,o.windMph,o.windDeg,"cross");
+  var dur=Math.min(45,Math.max(3,Math.round(2*v.tauMin)));
+  if(o.tF<40&&want>0)dur=Math.min(dur,8);
+  return {s:s,r:r,v:v,dur:dur,AHi:AHi,AHo:AHo,dAH:dAH,dpo:dpo};
+}
+
+// ===== app ==================================================================
+function boot(){
+  var $=function(id){return document.getElementById(id)};
+  var wx=null,aqi=null,sens={};
+  var mem=JSON.parse(localStorage.getItem("luften2")||"{}");
+  function saveMem(){localStorage.setItem("luften2",JSON.stringify(mem))}
+  function iNow(h){var t=Date.now(),bi=0,bd=1e15;for(var i=0;i<h.time.length;i++){var d=Math.abs(new Date(h.time[i])-t);if(d<bd){bd=d;bi=i}}return bi}
+  function render(){
+    if(!wx)return;
+    var h={time:wx.hourly.time,tF:wx.hourly.temperature_2m,rh:wx.hourly.relative_humidity_2m};
+    var ni=iNow(h), model=indoorModel(h,ni,mem.luftAt||null), ind=model[ni];
+    var c=wx.current;
+    var now={tF:c.temperature_2m,rh:c.relative_humidity_2m,windMph:c.wind_speed_10m,windDeg:c.wind_direction_10m,precip:c.precipitation,pop:0,aqi:aqi};
+    var src=mergeNow(ind,now,sens,Date.now());
+    var R=scoreHour(now,ind), vd=$("verdict");
+    var sp=solar(new Date()), sunB=facadeSun(sp,(FRONT_AZ+180)%360)>0.25;
+    var D=draftDir(now.windDeg,now.windMph,ind.tinF,now.tF,sunB);
+    if(R.s>=70){vd.textContent="OPEN — jetzt lüften";vd.className="open";}
+    else if(R.s>=50){vd.textContent="SHORT BURST OK";vd.className="short";}
+    else{vd.textContent="KEEP CLOSED";vd.className="closed";}
+    $("score").textContent="score "+R.s.toFixed(0)+"/100 · outside "+now.tF.toFixed(0)+"°F "+now.rh+"% · wind "+now.windMph.toFixed(0)+" mph from "+Math.round(now.windDeg)+"°"+(aqi!=null?" · AQI "+aqi:"");
+    $("reasons").innerHTML=R.r.map(function(x){return "<li class='"+(x[0]==="-"?"neg":"")+"'><b>"+(x[0]==="-"?"✗":"✓")+"</b> "+x[1]+"</li>"}).join("");
+    $("duration").innerHTML=R.s>=50?("Stoßlüften: <b style='color:var(--mint)'>"+R.dur+" min</b>, full exchange every "+R.v.tauMin.toFixed(0)+" min ("+R.v.ach.toFixed(0)+" ACH) · draft "+D.dir+": in at "+D.inlet+", out at "+D.outlet):"";
+    $("dir").textContent=D.dir+"  ("+D.conf+" confidence)";
+    $("dirsub").textContent=D.why;
+    $("dirhow").innerHTML="Reliable ground truth, in order: <b>1)</b> tissue strip taped in the cracked window — flutters INTO the room at the inlet · <b>2)</b> incense/candle at the frame · <b>3)</b> crack the front door: pulls shut = that side is the outlet · <b>4)</b> wind < 4 mph: physics won't commit and neither should you — use the double-hung trick (bottom sash open on the cool/shaded side in, top sash on the warm/sunny side out).";
+    $("setshow").textContent=HEAT_SET+"/"+COOL_SET+"°F";
+    $("phys").innerHTML=["<div class=row><span>indoor temp · "+src.inT+"</span><span>"+ind.tinF.toFixed(0)+"°F</span></div>",
+      "<div class=row><span>indoor AH / RH · "+src.inRH+"</span><span>"+ind.ah.toFixed(1)+" g/m³ / "+ind.rh.toFixed(0)+"%</span></div>",
+      "<div class=row><span>outdoor T / AH · "+src.outT+"</span><span>"+now.tF.toFixed(0)+"°F / "+R.AHo.toFixed(1)+" g/m³</span></div>",
+      "<div class=row><span>wind · "+src.wind+"</span><span>"+now.windMph.toFixed(0)+" mph @ "+Math.round(now.windDeg)+"°</span></div>",
+      "<div class=row><span>CO₂ · "+src.co2+(mem.luftAt&&src.co2==="model"?" (last lüft "+new Date(mem.luftAt).toLocaleString([],{weekday:"short",hour:"numeric"})+")":"")+"</span><span>"+ind.co2+" ppm</span></div>",
+      "<div class=row><span>flow if opened now (cross)</span><span>"+(R.v.Q*2118.88).toFixed(0)+" CFM</span></div>"].join("");
+    $("sun").innerHTML=FACADES.map(function(f){var k=facadeSun(sp,f.az);
+      return "<span class='badge"+(k>0.05?" sun":"")+"'>"+f.name+": "+(k>0.05?(k>0.5?"full sun":"grazing"):"shade")+"</span>"}).join("");
+    $("sunAdvice").textContent=sp.el<=0?"Sun is down — night flush hours; in summer this is your free AC.":
+      (ind.tinF>=COOL_SET-1?"Cooling season: your NNE porch side never sees direct sun — ideal cool intake; the SSW kitchen wall is the solar collector — shades down there till evening."
+      :"Heating season: SSW kitchen/back glazing is free heat"+(facadeSun(sp,(FRONT_AZ+180)%360)>0.3?" RIGHT NOW — blinds up, windows shut.":" mid-afternoon."));
+    var heat=Math.min(72,Math.max(66,69.5-0.35*(ind.ah-8))),cool=Math.min(79,Math.max(73,76.5-0.45*(ind.ah-10)));
+    $("thermo").innerHTML=["<div class=row><span>heating setpoint (humidity-corrected)</span><span>"+heat.toFixed(1)+"°F</span></div>",
+      "<div class=row><span>cooling setpoint</span><span>"+cool.toFixed(1)+"°F</span></div>",
+      "<div class=row><span>sleep/away setback</span><span>−4°F ≈ 8% HVAC energy</span></div>"].join("");
+    // timeline over past-now-future window
+    var tl=$("tl"),tlx=$("tlx");tl.innerHTML="";tlx.innerHTML="";var runs=[],cur=null;
+    for(var j=ni;j<Math.min(ni+48,h.time.length);j++){
+      var o={tF:h.tF[j],rh:h.rh[j],windMph:wx.hourly.wind_speed_10m[j],windDeg:wx.hourly.wind_direction_10m[j],precip:wx.hourly.precipitation[j],pop:wx.hourly.precipitation_probability[j],aqi:aqi};
+      var sc=scoreHour(o,model[j]||ind), d=document.createElement("div"), t=new Date(h.time[j]);
+      d.style.height=Math.max(6,sc.s*0.9)+"px";
+      d.style.background=sc.s>=70?"var(--mint)":sc.s>=50?"var(--warn)":"#3a2f2c";
+      if(j===ni)d.className="now";
+      d.title=t.toLocaleString([],{weekday:"short",hour:"numeric"})+" — "+sc.s.toFixed(0)+"/100 · "+o.tF.toFixed(0)+"°F · ΔAH "+sc.dAH.toFixed(1);
+      tl.appendChild(d);
+      if(sc.s>=70){cur?cur.end=t:(cur={start:t,end:t},runs.push(cur));}else cur=null;
+      if((j-ni)%6===0){var sx=document.createElement("span");sx.textContent=t.toLocaleString([],{weekday:"short",hour:"numeric"});sx.style.flex="6";tlx.appendChild(sx);}
+    }
+    $("best").innerHTML=runs.length?"Green windows: "+runs.slice(0,4).map(function(r){return "<b style='color:var(--mint)'>"+r.start.toLocaleString([],{weekday:"short",hour:"numeric"})+"–"+new Date(+r.end+36e5).toLocaleString([],{hour:"numeric"})+"</b>"}).join(" · ")
+      :"No green in 48 h — 3-5 min CO₂ bursts only.";
+    drawPlan(D);
+    maybeNotify(R,D);
+  }
+  function drawPlan(D){
+    var s='<polygon points="0,0 19,0 19,55 2,55 2,35 0,32.5" fill="none" stroke="var(--edge)" stroke-width="1"/>';
+    s+='<rect x="-1.2" y="-5" width="21.4" height="4.6" fill="none" stroke="var(--edge)" stroke-dasharray="1,1"/>';
+    [[2,0],[7.5,0]].forEach(function(p){s+='<rect x="'+p[0]+'" y="-0.6" width="3" height="1.2" fill="var(--mint)"/>'});
+    [[3],[10.25],[14.5]].forEach(function(p){s+='<rect x="'+p[0]+'" y="54.4" width="3" height="1.2" fill="var(--mint)"/>'});
+    [36,41.5,45.5,51].forEach(function(y){s+='<rect x="1.4" y="'+y+'" width="1.2" height="3" fill="#333"/>'});
+    s+='<defs><marker id="ah" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0L6,3L0,6z" fill="var(--mint)"/></marker></defs>';
+    if(D.dir==="N→S")s+='<line x1="7" y1="2" x2="8" y2="52" stroke="var(--mint)" stroke-width="0.6" stroke-dasharray="2,1.2" marker-end="url(#ah)"/>';
+    else if(D.dir==="S→N")s+='<line x1="8" y1="52" x2="7" y2="2" stroke="var(--mint)" stroke-width="0.6" stroke-dasharray="2,1.2" marker-end="url(#ah)"/>';
+    else if(D.dir.indexOf("W")===0)s+='<line x1="2.5" y1="44" x2="16" y2="30" stroke="var(--mint)" stroke-width="0.6" stroke-dasharray="2,1.2" marker-end="url(#ah)"/>';
+    else s+='<text x="5" y="28">stack mode: low sash in, high sash out</text>';
+    s+='<text x="4" y="-6.5">porch — NNE (the front street)</text><text x="4" y="59">kitchen + bath — SSW (sun side)</text>';
+    s+='<text x="21" y="28" transform="rotate(90 21 28)"></text>';
+    s+='<text x="-5.5" y="44" transform="rotate(-90 -5.5 44)">WNW wall (afternoon sun)</text>';
+    document.getElementById("plan").innerHTML=s;
+  }
+  function quiet(){var hr=new Date().getHours()+new Date().getMinutes()/60;return hr>=QUIET[0]||hr<QUIET[1]}
+  function maybeNotify(R,D){
+    if(typeof Notification==="undefined"||Notification.permission!=="granted")return;
+    var t=Date.now();
+    if(R.s>=70&&!quiet()&&(!mem.lastNote||t-mem.lastNote>COOLDOWN_H*36e5)){
+      new Notification("LÜFTEN — open now ("+R.s.toFixed(0)+"/100)",{body:R.dur+" min, draft "+D.dir+" · in: "+D.inlet+" → out: "+D.outlet,tag:"luften"});
+      mem.lastNote=t;saveMem();
+    }
+    var d=new Date(), today=d.toDateString();
+    if(d.getHours()===8&&mem.planDay!==today){
+      mem.planDay=today;saveMem();
+      new Notification("LÜFTEN — today's plan",{body:document.getElementById("best").textContent,tag:"luftenplan"});
+    }
+  }
+  $("notif").addEventListener("click",function(){Notification.requestPermission().then(function(p){$("notif").textContent=p==="granted"?"Notifications ON ✓":"Blocked by browser"})});
+  $("lufted").addEventListener("click",function(){mem.luftAt=Date.now();saveMem();render()});
+  if(typeof Notification!=="undefined"&&Notification.permission==="granted")$("notif").textContent="Notifications ON ✓";
+  // ---- Aranet4 via Web Bluetooth ----
+  var ARA_SVC="f0cd1400-95da-4f4b-9ac8-aa55d312af0c", ARA_CHR="f0cd3001-95da-4f4b-9ac8-aa55d312af0c", araChr=null;
+  function araPoll(){
+    if(!araChr)return;
+    araChr.readValue().then(function(dv){
+      sens.co2=dv.getUint16(0,true);
+      sens.aT=c2f(dv.getUint16(2,true)/20);
+      sens.aRH=dv.getUint8(6);
+      sens.aranetTs=Date.now();
+      $("aranetSt").textContent=sens.co2+" ppm · "+sens.aT.toFixed(0)+"°F · "+sens.aRH+"% ✓";
+      render();
+    }).catch(function(){$("aranetSt").textContent="read failed — reconnect";araChr=null;});
+  }
+  $("aranet").addEventListener("click",function(){
+    if(!navigator.bluetooth){$("aranetSt").textContent="no Web Bluetooth (use Chrome, localhost/https)";return;}
+    navigator.bluetooth.requestDevice({filters:[{namePrefix:"Aranet"}],optionalServices:[ARA_SVC]})
+      .then(function(d){return d.gatt.connect()})
+      .then(function(g){return g.getPrimaryService(ARA_SVC)})
+      .then(function(sv){return sv.getCharacteristic(ARA_CHR)})
+      .then(function(ch){araChr=ch;araPoll();setInterval(araPoll,60e3);})
+      .catch(function(e){$("aranetSt").textContent=""+e;});
+  });
+  // ---- Ecowitt gateway on the LAN ----
+  if(mem.ecoHost)$("ecoHost").value=mem.ecoHost;
+  function ecoPoll(){
+    if(!mem.ecoHost)return;
+    fetch("http://"+mem.ecoHost+"/get_livedata_info").then(function(r){return r.json()}).then(function(j){
+      var o=parseEcowitt(j);
+      if(o){for(var k in o)sens[k]=o[k];sens.ecoTs=Date.now();
+        $("ecoSt").textContent="✓ "+(o.inT!=null?o.inT.toFixed(0)+"°F in":"")+(o.outT!=null?" · "+o.outT.toFixed(0)+"°F porch":"");render();}
+    }).catch(function(){$("ecoSt").textContent="unreachable (same LAN? http not https?)"});
+  }
+  $("ecoSave").addEventListener("click",function(){mem.ecoHost=$("ecoHost").value.trim();saveMem();ecoPoll();});
+  setInterval(ecoPoll,60e3); ecoPoll();
+
+  function fetchAll(){
+    var base="https://api.open-meteo.com/v1/forecast?latitude="+LAT+"&longitude="+LON+
+      "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation"+
+      "&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation,precipitation_probability"+
+      "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&past_days=2&forecast_days=3";
+    var aq="https://air-quality-api.open-meteo.com/v1/air-quality?latitude="+LAT+"&longitude="+LON+"&current=us_aqi";
+    Promise.all([fetch(base).then(function(r){return r.json()}),fetch(aq).then(function(r){return r.json()}).catch(function(){return null})])
+      .then(function(res){wx=res[0];aqi=res[1]&&res[1].current?Math.round(res[1].current.us_aqi):null;document.getElementById("err").textContent="";render();})
+      .catch(function(e){document.getElementById("err").textContent="Weather fetch failed ("+e+"). Retrying in 30 min."});
+  }
+  fetchAll();
+  setInterval(fetchAll,30*60e3);
+  setInterval(render,5*60e3);
+}
+if(typeof document!=="undefined")boot();
+</script>
+</body>
+</html>

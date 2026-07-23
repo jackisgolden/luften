@@ -1,0 +1,6 @@
+services:
+  luften:
+    build: .
+    container_name: luften
+    ports: ["8420:80"]
+    restart: unless-stopped
