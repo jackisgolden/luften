@@ -77,4 +77,26 @@ ok(rain.s < dry.s - 20, 'rain penalty applies');
 const stale = ctx.scoreHour({ tF: 30, rh: 70, windMph: 6, windDeg: 20, precip: 0, pop: 0, aqi: 30 }, { tinF: 70, ah: 8, rh: 45, co2: 1500 });
 ok(stale.dur <= 8, 'freezing Stosslueften capped at 8 min');
 
+// neighborhood stations + hyper-local AQI (v3)
+const pj = { observations: [{ stationID: 'KVARICHM435', humidity: 62, winddir: 200,
+  epoch: Math.floor(now / 1000), imperial: { temp: 84.2, windSpeed: 5.1, precipRate: 0 } }] };
+const po = ctx.parsePws(pj);
+ok(po.tF === 84.2 && po.rh === 62 && po.windDeg === 200, 'WU PWS observation parse');
+ok(ctx.parsePws({}) === null, 'malformed PWS payload -> null, not crash');
+const bl = ctx.blendStations([
+  { tF: 80, rh: 60, windMph: 4, windDeg: 350, ts: now },
+  { tF: 82, rh: 64, windMph: 6, windDeg: 10, ts: now },
+  { tF: 99, rh: 50, windMph: 5, windDeg: 0, ts: now - 30 * 60e3 }], now);
+ok(bl.n === 2 && bl.tF === 81, 'stale station dropped; median blend of the fresh pair');
+ok(bl.windDeg < 1 || bl.windDeg > 359, 'wind dir circular mean: 350 + 10 -> ~0, not 180');
+ok(ctx.blendStations([{ tF: 80, ts: now - 60 * 60e3 }], now) === null, 'all-stale -> null (fall back to forecast)');
+ok(ctx.pm25ToAqi(9.0) === 50 && ctx.pm25ToAqi(35.4) === 100 && ctx.pm25ToAqi(55.4) === 150, 'EPA PM2.5 -> AQI breakpoint anchors');
+ok(ctx.pm25ToAqi(-1) === null && ctx.pm25ToAqi(null) === null, 'AQI rejects garbage input');
+ind = { tinF: 71, ah: 9, rh: 50, co2: 900 }; cur = { tF: 80, rh: 60, windMph: 5, windDeg: 100, precip: 0 };
+fsrc = ctx.mergeNow(ind, cur, { pws: { tF: 75, rh: 55, windMph: 9, windDeg: 210, precipRate: 0.5, n: 3 }, pwsTs: now }, now);
+ok(fsrc.outT === 'stations(3)' && cur.tF === 75 && cur.precip === 0.5, 'PWS blend stamps out forecast (incl. rain seen at stations)');
+fsrc = ctx.mergeNow(ind, cur, { pws: { tF: 75, rh: 55, windMph: 9, windDeg: 210, n: 3 }, pwsTs: now, outT: 88.5, ecoTs: now }, now);
+ok(fsrc.outT === 'porch', 'provenance priority: porch sensor beats neighborhood blend');
+ok(ctx.wmoText(0) === 'clear' && ctx.wmoText(95) === 'thunderstorms' && ctx.wmoText(61) === 'rain', 'WMO codes render readable');
+
 console.log('\nALL ' + n + ' CHECKS PASS');

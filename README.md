@@ -12,11 +12,16 @@ mode). 48 h forecast timeline, browser notifications, humidity-corrected
 thermostat setpoints.
 
 Zero-input by default: indoor state is modeled from 48 h of outdoor history
-(0.25 ACH infiltration low-pass + occupancy schedule). Live sensors override
-the model when present: Aranet4 (Web Bluetooth, CO2/T/RH) and an Ecowitt
-gateway (local LAN JSON; indoor T/RH + porch T/RH + optional wind).
+(0.25 ACH infiltration low-pass + occupancy schedule). Real data climbs a
+provenance ladder when available: porch Ecowitt > neighborhood PWS blend
+(4 Weather Underground stations within ~a mile: Jackson Ward, Museum
+District, Carillon, VUU - median T/RH/wind, circular-mean direction) >
+Open-Meteo forecast grid. Indoors: Aranet4 (Web Bluetooth, CO2/T/RH) >
+Ecowitt > model. AQI: PurpleAir VCU urban-heat nodes (nearest 3, PM2.5 ->
+EPA AQI) > regional. Plus a 5-day forecast card with sunrise/sunset.
+WU + PurpleAir API keys go in the UI, stored in localStorage only.
 
 Run: open luften.html, or `docker compose up -d` -> :8420, or
 `python -m http.server`. Constants (location, facade bearing, thermostat,
 window areas, quiet hours) at the top of the script. Everything approximate;
-data: Open-Meteo. Single file, no build, no cloud.
+data: Open-Meteo + WU PWS + PurpleAir. Single file, no build, no cloud accounts.

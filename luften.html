@@ -37,7 +37,7 @@ svg text{font:10px ui-monospace,monospace;fill:var(--dim)}
 </style>
 </head>
 <body>
-<h1>L&Uuml;FTEN</h1> <span class="sub">v2 &middot; zero-input mode</span>
+<h1>L&Uuml;FTEN</h1> <span class="sub">v3 &middot; neighborhood mode</span>
 <div class="sub">the building &middot; the neighborhood &middot; Richmond VA &middot; porch faces ~NNE (18&deg;) toward the front street &middot; kitchen faces SSW &middot; indoor state is MODELED from outdoor history &mdash; approximate by design</div>
 <div class="grid">
 
@@ -78,6 +78,12 @@ svg text{font:10px ui-monospace,monospace;fill:var(--dim)}
 </div>
 
 <div class="card">
+  <h2>Forecast</h2>
+  <div id="fcast">&hellip;</div>
+  <div class="hint" id="suntimes"></div>
+</div>
+
+<div class="card">
   <h2>Live sensors (override the model)</h2>
   <div style="font-size:13px">
     <button id="aranet">Connect Aranet4 (Bluetooth)</button> <span id="aranetSt" style="color:var(--dim)">not connected</span><br>
@@ -99,6 +105,16 @@ svg text{font:10px ui-monospace,monospace;fill:var(--dim)}
 </div>
 
 <div class="card wide">
+  <h2>Neighborhood stations &mdash; local PWS blend</h2>
+  <div id="pwsList" style="font-size:13px">add a Weather Underground API key below to go hyper-local</div>
+  <div style="margin-top:10px;font-size:12px;color:var(--dim)">
+    <label>WU key: <input type="text" id="wuKey"> <button id="wuSave">Save</button></label>
+    <label style="margin-left:12px">PurpleAir read key: <input type="text" id="paKey"> <button id="paSave">Save</button> <span id="paSt"></span></label>
+  </div>
+  <div class="hint">Four PWS within ~a mile (Jackson Ward &middot; Museum District &middot; Carillon &middot; VUU), median-blended with a circular-mean wind direction &mdash; fresh blend stamps out the forecast grid for "now"; your porch Ecowitt still outranks it. PurpleAir = the VCU urban-heat network nodes, nearest 3, block-level PM2.5 &rarr; AQI. Keys live in localStorage only, never in the repo. WU: wunderground.com/member/api-keys &middot; PurpleAir: develop.purpleair.com.</div>
+</div>
+
+<div class="card wide">
   <h2>Next 48 h &mdash; green = open (hover)</h2>
   <div id="tl"></div><div class="tlx" id="tlx"></div>
   <div id="best" style="margin-top:10px;font-size:13px"></div>
@@ -110,7 +126,7 @@ svg text{font:10px ui-monospace,monospace;fill:var(--dim)}
 </div>
 
 </div>
-<div class="foot">Open-Meteo (weather, past 2 days + 3 ahead, AQI) &middot; Magnus psychrometrics &middot; stack+wind ventilation &middot; NOAA solar &middot; edit constants atop the script.</div>
+<div class="foot">Open-Meteo (forecast + regional AQI) &middot; WU PWS neighbors &middot; PurpleAir PM2.5 &middot; Magnus psychrometrics &middot; stack+wind ventilation &middot; NOAA solar &middot; edit constants atop the script.</div>
 <script>
 // ===== constants — edit these ===============================================
 var LAT=37.5407, LON=-77.4360;      // the building - APPROXIMATE
@@ -121,6 +137,8 @@ var VOL_M3=900*9*0.0283168;         // 8100 ft3 = 229 m3
 var A_FRONT=18*0.0929, A_BACK=27*0.0929, A_SIDE=36*0.0929; // m2 openable
 var CD=0.6, G=9.81, SHELTER=0.35, N_INF=0.25; // urban wind shelter; infiltration ACH
 var QUIET=[23,7.5], COOLDOWN_H=3;
+var PWS=[{id:"KVARICHM435",name:"Jackson Ward"},{id:"KVARICHM428",name:"Museum District"},
+         {id:"KVARICHM243",name:"Carillon / Byrd Park"},{id:"KVARICHM167",name:"VUU"}];
 
 // ===== psychrometrics (Magnus) ==============================================
 function f2c(f){return (f-32)/1.8}
@@ -229,11 +247,52 @@ function parseEcowitt(j){
     return o;
   }catch(e){return null}
 }
+// Weather Underground PWS current observations (units=e)
+function parsePws(j){
+  try{
+    var ob=j.observations[0], im=ob.imperial||{};
+    return {id:ob.stationID,tF:im.temp,rh:ob.humidity,windMph:im.windSpeed,
+            windDeg:ob.winddir,precipRate:im.precipRate,ts:ob.epoch*1000};
+  }catch(e){return null}
+}
+// median-blend fresh (<20 min) stations; circular mean for wind direction
+function blendStations(obs,tNow){
+  var fresh=obs.filter(function(o){return o&&o.ts&&(tNow-o.ts)<20*60e3});
+  if(!fresh.length)return null;
+  function med(f){var v=fresh.map(function(o){return o[f]}).filter(function(x){return x!=null&&isFinite(x)});
+    if(!v.length)return null;v.sort(function(a,b){return a-b});var m=v.length>>1;
+    return v.length%2?v[m]:(v[m-1]+v[m])/2}
+  var ws=0,wc=0,nw=0;
+  fresh.forEach(function(o){if(o.windDeg!=null){ws+=Math.sin(o.windDeg*Math.PI/180);wc+=Math.cos(o.windDeg*Math.PI/180);nw++}});
+  var wd=nw?((Math.atan2(ws,wc)*180/Math.PI)+360)%360:null;
+  return {tF:med("tF"),rh:med("rh"),windMph:med("windMph"),windDeg:wd,precipRate:med("precipRate"),n:fresh.length};
+}
+// EPA 2024 PM2.5 -> US AQI breakpoints
+function pm25ToAqi(pm){
+  if(pm==null||!isFinite(pm)||pm<0)return null;
+  var bp=[[0,9,0,50],[9.1,35.4,51,100],[35.5,55.4,101,150],[55.5,125.4,151,200],[125.5,225.4,201,300],[225.5,325.4,301,500]];
+  for(var i=0;i<bp.length;i++){var b=bp[i];if(pm<=b[1])return Math.round((b[3]-b[2])/(b[1]-b[0])*(pm-b[0])+b[2]);}
+  return 500;
+}
+function wmoText(c){
+  if(c===0)return "clear";if(c<=2)return "partly cloudy";if(c===3)return "overcast";
+  if(c===45||c===48)return "fog";if(c<=57)return "drizzle";if(c<=67)return "rain";
+  if(c<=77)return "snow";if(c<=82)return "showers";if(c<=86)return "snow showers";
+  if(c>=95)return "thunderstorms";return "mixed";
+}
 // sensors stamp out model/forecast values; returns provenance map
 function mergeNow(ind,now,sens,tNow){
   var src={inT:"model",inRH:"model",co2:"model",outT:"forecast",outRH:"forecast",wind:"forecast"};
   function fresh(ts){return ts&&(tNow-ts)<10*60e3}
   if(sens){
+    if(sens.pws&&sens.pwsTs&&(tNow-sens.pwsTs)<20*60e3){
+      var p=sens.pws, lbl="stations("+p.n+")";
+      if(p.tF!=null){now.tF=p.tF;src.outT=lbl;}
+      if(p.rh!=null){now.rh=p.rh;src.outRH=lbl;}
+      if(p.windMph!=null){now.windMph=p.windMph;src.wind=lbl;
+        if(p.windDeg!=null)now.windDeg=p.windDeg;}
+      if(p.precipRate!=null)now.precip=Math.max(now.precip||0,p.precipRate);
+    }
     if(fresh(sens.aranetTs)){
       if(sens.aT!=null){ind.tinF=sens.aT;src.inT="Aranet4";}
       if(sens.aRH!=null){ind.rh=sens.aRH;src.inRH="Aranet4";}
@@ -285,7 +344,7 @@ function scoreHour(o,ind){
 // ===== app ==================================================================
 function boot(){
   var $=function(id){return document.getElementById(id)};
-  var wx=null,aqi=null,sens={};
+  var wx=null,aqi=null,sens={},stObs={},paAqi=null,paTs=0;
   var mem=JSON.parse(localStorage.getItem("luften2")||"{}");
   function saveMem(){localStorage.setItem("luften2",JSON.stringify(mem))}
   function iNow(h){var t=Date.now(),bi=0,bd=1e15;for(var i=0;i<h.time.length;i++){var d=Math.abs(new Date(h.time[i])-t);if(d<bd){bd=d;bi=i}}return bi}
@@ -294,7 +353,8 @@ function boot(){
     var h={time:wx.hourly.time,tF:wx.hourly.temperature_2m,rh:wx.hourly.relative_humidity_2m};
     var ni=iNow(h), model=indoorModel(h,ni,mem.luftAt||null), ind=model[ni];
     var c=wx.current;
-    var now={tF:c.temperature_2m,rh:c.relative_humidity_2m,windMph:c.wind_speed_10m,windDeg:c.wind_direction_10m,precip:c.precipitation,pop:0,aqi:aqi};
+    var aqiFresh=paTs&&(Date.now()-paTs<20*60e3), aqiUse=aqiFresh?paAqi:aqi, aqiSrc=aqiFresh?"PurpleAir":"regional";
+    var now={tF:c.temperature_2m,rh:c.relative_humidity_2m,windMph:c.wind_speed_10m,windDeg:c.wind_direction_10m,precip:c.precipitation,pop:0,aqi:aqiUse};
     var src=mergeNow(ind,now,sens,Date.now());
     var R=scoreHour(now,ind), vd=$("verdict");
     var sp=solar(new Date()), sunB=facadeSun(sp,(FRONT_AZ+180)%360)>0.25;
@@ -302,7 +362,7 @@ function boot(){
     if(R.s>=70){vd.textContent="OPEN — jetzt lüften";vd.className="open";}
     else if(R.s>=50){vd.textContent="SHORT BURST OK";vd.className="short";}
     else{vd.textContent="KEEP CLOSED";vd.className="closed";}
-    $("score").textContent="score "+R.s.toFixed(0)+"/100 · outside "+now.tF.toFixed(0)+"°F "+now.rh+"% · wind "+now.windMph.toFixed(0)+" mph from "+Math.round(now.windDeg)+"°"+(aqi!=null?" · AQI "+aqi:"");
+    $("score").textContent="score "+R.s.toFixed(0)+"/100 · outside "+now.tF.toFixed(0)+"°F "+now.rh+"% · wind "+now.windMph.toFixed(0)+" mph from "+Math.round(now.windDeg)+"°"+(now.aqi!=null?" · AQI "+now.aqi+" ("+aqiSrc+")":"");
     $("reasons").innerHTML=R.r.map(function(x){return "<li class='"+(x[0]==="-"?"neg":"")+"'><b>"+(x[0]==="-"?"✗":"✓")+"</b> "+x[1]+"</li>"}).join("");
     $("duration").innerHTML=R.s>=50?("Stoßlüften: <b style='color:var(--mint)'>"+R.dur+" min</b>, full exchange every "+R.v.tauMin.toFixed(0)+" min ("+R.v.ach.toFixed(0)+" ACH) · draft "+D.dir+": in at "+D.inlet+", out at "+D.outlet):"";
     $("dir").textContent=D.dir+"  ("+D.conf+" confidence)";
@@ -327,7 +387,7 @@ function boot(){
     // timeline over past-now-future window
     var tl=$("tl"),tlx=$("tlx");tl.innerHTML="";tlx.innerHTML="";var runs=[],cur=null;
     for(var j=ni;j<Math.min(ni+48,h.time.length);j++){
-      var o={tF:h.tF[j],rh:h.rh[j],windMph:wx.hourly.wind_speed_10m[j],windDeg:wx.hourly.wind_direction_10m[j],precip:wx.hourly.precipitation[j],pop:wx.hourly.precipitation_probability[j],aqi:aqi};
+      var o={tF:h.tF[j],rh:h.rh[j],windMph:wx.hourly.wind_speed_10m[j],windDeg:wx.hourly.wind_direction_10m[j],precip:wx.hourly.precipitation[j],pop:wx.hourly.precipitation_probability[j],aqi:now.aqi};
       var sc=scoreHour(o,model[j]||ind), d=document.createElement("div"), t=new Date(h.time[j]);
       d.style.height=Math.max(6,sc.s*0.9)+"px";
       d.style.background=sc.s>=70?"var(--mint)":sc.s>=50?"var(--warn)":"#3a2f2c";
@@ -339,6 +399,17 @@ function boot(){
     }
     $("best").innerHTML=runs.length?"Green windows: "+runs.slice(0,4).map(function(r){return "<b style='color:var(--mint)'>"+r.start.toLocaleString([],{weekday:"short",hour:"numeric"})+"–"+new Date(+r.end+36e5).toLocaleString([],{hour:"numeric"})+"</b>"}).join(" · ")
       :"No green in 48 h — 3-5 min CO₂ bursts only.";
+    if(wx.daily){
+      var td=new Date().toISOString().slice(0,10), fh="";
+      for(var q=0;q<wx.daily.time.length;q++){
+        if(wx.daily.time[q]<td)continue;
+        var fd=new Date(wx.daily.time[q]+"T12:00:00");
+        fh+="<div class=row><span>"+(wx.daily.time[q]===td?"today":fd.toLocaleDateString([],{weekday:"short"}))+" · "+wmoText(wx.daily.weather_code[q])+"</span><span>"+Math.round(wx.daily.temperature_2m_min[q])+"–"+Math.round(wx.daily.temperature_2m_max[q])+"°F · rain "+(wx.daily.precipitation_probability_max[q]||0)+"%</span></div>";
+      }
+      $("fcast").innerHTML=fh;
+      var ti=wx.daily.time.indexOf(td);
+      if(ti>=0)$("suntimes").textContent="sun "+new Date(wx.daily.sunrise[ti]).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})+"–"+new Date(wx.daily.sunset[ti]).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})+" · summer night-flush starts after sunset";
+    }
     drawPlan(D);
     maybeNotify(R,D);
   }
@@ -410,11 +481,60 @@ function boot(){
   $("ecoSave").addEventListener("click",function(){mem.ecoHost=$("ecoHost").value.trim();saveMem();ecoPoll();});
   setInterval(ecoPoll,60e3); ecoPoll();
 
+  // ---- neighborhood PWS (Weather Underground) + PurpleAir ----
+  if(mem.wuKey)$("wuKey").value=mem.wuKey;
+  if(mem.paKey)$("paKey").value=mem.paKey;
+  function pwsRender(){
+    var t=Date.now(), rows=PWS.map(function(st){
+      var o=stObs[st.id];
+      if(!o)return "<div class=row><span>"+st.id+" · "+st.name+"</span><span>—</span></div>";
+      var age=Math.round((t-o.ts)/60e3);
+      return "<div class=row><span>"+st.id+" · "+st.name+" ("+age+" min)</span><span>"+
+        (o.tF!=null?o.tF.toFixed(0)+"°F":"–")+" · "+(o.rh!=null?o.rh.toFixed(0)+"%":"–")+" · "+
+        (o.windMph!=null?o.windMph.toFixed(0)+" mph":"–")+"</span></div>";
+    });
+    var b=sens.pws;
+    if(b)rows.push("<div class=row><span><b style=\"color:var(--mint)\">median blend ("+b.n+" fresh)</b></span><span>"+
+      b.tF.toFixed(1)+"°F · "+b.rh.toFixed(0)+"% · "+b.windMph.toFixed(0)+" mph @ "+(b.windDeg!=null?Math.round(b.windDeg):"–")+"°</span></div>");
+    $("pwsList").innerHTML=rows.join("");
+  }
+  function pwsPoll(){
+    if(!mem.wuKey)return;
+    Promise.all(PWS.map(function(st){
+      return fetch("https://api.weather.com/v2/pws/observations/current?stationId="+st.id+"&format=json&units=e&apiKey="+mem.wuKey)
+        .then(function(r){return r.json()}).then(parsePws).catch(function(){return null});
+    })).then(function(list){
+      list.forEach(function(o){if(o)stObs[o.id]=o});
+      var b=blendStations(list.filter(Boolean),Date.now());
+      if(b){sens.pws=b;sens.pwsTs=Date.now();}
+      pwsRender();render();
+    });
+  }
+  function paPoll(){
+    if(!mem.paKey)return;
+    var dd=0.02, url="https://api.purpleair.com/v1/sensors?fields=name,latitude,longitude,pm2.5_10minute&location_type=0&max_age=1200"+
+      "&nwlat="+(LAT+dd)+"&nwlng="+(LON-dd)+"&selat="+(LAT-dd)+"&selng="+(LON+dd);
+    fetch(url,{headers:{"X-API-Key":mem.paKey}}).then(function(r){return r.json()}).then(function(j){
+      var iPm=j.fields.indexOf("pm2.5_10minute"),iLa=j.fields.indexOf("latitude"),iLo=j.fields.indexOf("longitude");
+      var pms=j.data.map(function(row){return {pm:row[iPm],d:Math.hypot(row[iLa]-LAT,row[iLo]-LON)}})
+        .filter(function(x){return x.pm!=null}).sort(function(a,b){return a.d-b.d}).slice(0,3).map(function(x){return x.pm});
+      if(pms.length){pms.sort(function(a,b){return a-b});
+        paAqi=pm25ToAqi(pms[pms.length>>1]);paTs=Date.now();
+        $("paSt").textContent="✓ AQI "+paAqi+" ("+pms.length+" nodes)";render();}
+      else $("paSt").textContent="no live nodes in bbox";
+    }).catch(function(){$("paSt").textContent="fetch failed (key? quota?)"});
+  }
+  $("wuSave").addEventListener("click",function(){mem.wuKey=$("wuKey").value.trim();saveMem();pwsPoll();});
+  $("paSave").addEventListener("click",function(){mem.paKey=$("paKey").value.trim();saveMem();paPoll();});
+  setInterval(pwsPoll,10*60e3); pwsPoll();
+  setInterval(paPoll,10*60e3); paPoll();
+
   function fetchAll(){
     var base="https://api.open-meteo.com/v1/forecast?latitude="+LAT+"&longitude="+LON+
       "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation"+
       "&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation,precipitation_probability"+
-      "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&past_days=2&forecast_days=3";
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"+
+      "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&past_days=2&forecast_days=5";
     var aq="https://air-quality-api.open-meteo.com/v1/air-quality?latitude="+LAT+"&longitude="+LON+"&current=us_aqi";
     Promise.all([fetch(base).then(function(r){return r.json()}),fetch(aq).then(function(r){return r.json()}).catch(function(){return null})])
       .then(function(res){wx=res[0];aqi=res[1]&&res[1].current?Math.round(res[1].current.us_aqi):null;document.getElementById("err").textContent="";render();})
