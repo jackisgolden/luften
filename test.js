@@ -22,8 +22,8 @@ const v = ctx.ventilation(21, 10, 8, ctx.FRONT_AZ, 'cross');
 ok(v.ach > 8 && v.ach < 35, 'cross vent in Stosslueften range: ' + v.ach.toFixed(1) + ' ACH');
 ok(ctx.ventilation(21, 20, 3, 90, 'single').ach < 3, 'single-sided is weak');
 
-// orientation contract: porch faces NNE (FRONT_AZ=18), kitchen SSW
-ok(ctx.FRONT_AZ === 18, 'FRONT_AZ=18 (porch -> the front street). If you changed this, you re-surveyed the building, right?');
+// orientation contract: front faces NNE (FRONT_AZ=18), back SSW
+ok(ctx.FRONT_AZ === 18, 'FRONT_AZ=18 (front facade NNE). If you changed this, you re-surveyed the building, right?');
 let D = ctx.draftDir(20, 12, 71, 60, false);
 ok(D.dir === 'N→S' && D.inlet.includes('porch'), 'NNE wind enters porch: N→S');
 D = ctx.draftDir(200, 10, 71, 60, false);

@@ -12,8 +12,8 @@ architecture (portable, auditable, runs from file://).
 - `boot()` is the only DOM code and must stay behind
   `if (typeof document !== "undefined")`.
 - Editable constants at the top of the script (LAT/LON, FRONT_AZ, thermostat,
-  window areas, SHELTER, QUIET). FRONT_AZ=18: the porch faces NNE toward
-  the front street, kitchen faces SSW. Do not "fix" this to match a hunch — it was
+  window areas, SHELTER, QUIET). FRONT_AZ=18: the front facade faces NNE,
+  the back faces SSW. Do not "fix" this to match a hunch — it was
   wrong once already and the correction came from the human who lives there.
 - Everything is approximate and says so in the UI. Provenance ladder for outdoor "now", best wins:
   porch Ecowitt > neighborhood PWS median blend (4 WU stations, <20 min) >

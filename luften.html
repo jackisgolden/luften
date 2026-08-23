@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LÜFTEN — the building</title>
+<title>LÜFTEN — window-opening advisor</title>
 <style>
 :root{--bg:#0f1412;--card:#171f1b;--edge:#243029;--mint:#63b98e;--ink:#e8f0ec;--dim:#8fa79b;--warn:#e0b25a;--bad:#d97a6c;}
 *{box-sizing:border-box;margin:0}
@@ -38,7 +38,7 @@ svg text{font:10px ui-monospace,monospace;fill:var(--dim)}
 </head>
 <body>
 <h1>L&Uuml;FTEN</h1> <span class="sub">v3 &middot; neighborhood mode</span>
-<div class="sub">the building &middot; the neighborhood &middot; Richmond VA &middot; porch faces ~NNE (18&deg;) toward the front street &middot; kitchen faces SSW &middot; indoor state is MODELED from outdoor history &mdash; approximate by design</div>
+<div class="sub">Richmond VA &middot; front faces ~NNE (18&deg;), back faces SSW &middot; set your location in the script constants &middot; indoor state is MODELED from outdoor history &mdash; approximate by design</div>
 <div class="grid">
 
 <div class="card wide">
@@ -111,7 +111,7 @@ svg text{font:10px ui-monospace,monospace;fill:var(--dim)}
     <label>WU key: <input type="text" id="wuKey"> <button id="wuSave">Save</button></label>
     <label style="margin-left:12px">PurpleAir read key: <input type="text" id="paKey"> <button id="paSave">Save</button> <span id="paSt"></span></label>
   </div>
-  <div class="hint">Four PWS within ~a mile (Jackson Ward &middot; Museum District &middot; Carillon &middot; VUU), median-blended with a circular-mean wind direction &mdash; fresh blend stamps out the forecast grid for "now"; your porch Ecowitt still outranks it. PurpleAir = the VCU urban-heat network nodes, nearest 3, block-level PM2.5 &rarr; AQI. Keys live in localStorage only, never in the repo. WU: wunderground.com/member/api-keys &middot; PurpleAir: develop.purpleair.com.</div>
+  <div class="hint">Four nearby PWS, median-blended with a circular-mean wind direction &mdash; fresh blend stamps out the forecast grid for "now"; your porch Ecowitt still outranks it. PurpleAir = the VCU urban-heat network nodes, nearest 3, block-level PM2.5 &rarr; AQI. Keys live in localStorage only, never in the repo. WU: wunderground.com/member/api-keys &middot; PurpleAir: develop.purpleair.com.</div>
 </div>
 
 <div class="card wide">
@@ -129,8 +129,8 @@ svg text{font:10px ui-monospace,monospace;fill:var(--dim)}
 <div class="foot">Open-Meteo (forecast + regional AQI) &middot; WU PWS neighbors &middot; PurpleAir PM2.5 &middot; Magnus psychrometrics &middot; stack+wind ventilation &middot; NOAA solar &middot; edit constants atop the script.</div>
 <script>
 // ===== constants — edit these ===============================================
-var LAT=37.5407, LON=-77.4360;      // the building - APPROXIMATE
-var FRONT_AZ=18;                    // porch faces NNE toward the front street; kitchen faces SSW
+var LAT=37.5407, LON=-77.4360;      // your location - Richmond city centre by default
+var FRONT_AZ=18;                    // front facade azimuth (18 = NNE); back faces SSW
 var OCCUPANTS=1;                    // bodies that usually sleep here
 var HEAT_SET=70, COOL_SET=75;       // assumed thermostat behavior, F
 var VOL_M3=900*9*0.0283168;         // 8100 ft3 = 229 m3
@@ -424,7 +424,7 @@ function boot(){
     else if(D.dir==="S→N")s+='<line x1="8" y1="52" x2="7" y2="2" stroke="var(--mint)" stroke-width="0.6" stroke-dasharray="2,1.2" marker-end="url(#ah)"/>';
     else if(D.dir.indexOf("W")===0)s+='<line x1="2.5" y1="44" x2="16" y2="30" stroke="var(--mint)" stroke-width="0.6" stroke-dasharray="2,1.2" marker-end="url(#ah)"/>';
     else s+='<text x="5" y="28">stack mode: low sash in, high sash out</text>';
-    s+='<text x="4" y="-6.5">porch — NNE (the front street)</text><text x="4" y="59">kitchen + bath — SSW (sun side)</text>';
+    s+='<text x="4" y="-6.5">front — NNE</text><text x="4" y="59">back — SSW (sun side)</text>';
     s+='<text x="21" y="28" transform="rotate(90 21 28)"></text>';
     s+='<text x="-5.5" y="44" transform="rotate(-90 -5.5 44)">WNW wall (afternoon sun)</text>';
     document.getElementById("plan").innerHTML=s;
